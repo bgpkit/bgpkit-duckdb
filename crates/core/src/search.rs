@@ -130,6 +130,8 @@ struct SearchBind {
     /// Where downloaded MRT files are cached. `None` falls back to handing the
     /// URL to the parser, which has no timeout and no reuse.
     cache: Option<PathBuf>,
+    /// Optional path-preserving proxy, e.g. `https://m.bgpkit.com`.
+    proxy: Option<String>,
 }
 
 /// The pending work: files not yet claimed by a worker, plus the filter the
@@ -138,6 +140,7 @@ struct Queue {
     pending: VecDeque<FileRow>,
     filter: Filter,
     cache: Option<PathBuf>,
+    proxy: Option<String>,
 }
 
 /// One file owned by one worker.
@@ -200,6 +203,7 @@ impl TableFunctionCallbacks for Search {
         let api_url =
             args::text(&arguments, "api_url")?.unwrap_or_else(|| DEFAULT_API_URL.to_string());
         let threads = args::integer(&arguments, "threads")?.unwrap_or(8);
+        let proxy = args::text(&arguments, "proxy")?.filter(|value| !value.is_empty());
 
         if include_super && prefix.is_none() {
             return Err(Error::invalid_input(
@@ -268,6 +272,7 @@ impl TableFunctionCallbacks for Search {
             max_files,
             threads,
             cache: crate::fetch::default_cache_dir(),
+            proxy,
         })
     }
 
@@ -295,6 +300,7 @@ impl TableFunctionCallbacks for Search {
             pending: rows.into(),
             filter: bind_data.filter.clone(),
             cache: bind_data.cache.clone(),
+            proxy: bind_data.proxy.clone(),
         })))
     }
 
@@ -340,11 +346,11 @@ impl TableFunctionCallbacks for Search {
             global_state.ok_or_else(|| Error::internal("bgpkit_search: missing global state"))?;
         let work =
             local_state.ok_or_else(|| Error::internal("bgpkit_search: missing local state"))?;
-        let cache = {
+        let (cache, proxy) = {
             let queue = queue
                 .lock()
                 .map_err(|_| Error::internal("bgpkit_search: queue lock poisoned"))?;
-            queue.cache.clone()
+            (queue.cache.clone(), queue.proxy.clone())
         };
         let capacity = output.capacity()?;
         let mut batch: Vec<BgpElem> = Vec::with_capacity(capacity.min(2048));
@@ -366,7 +372,9 @@ impl TableFunctionCallbacks for Search {
                     queue.pending.pop_front()
                 };
                 match next {
-                    Some(row) => work.file = Some(open_file(&row, cache.as_deref())?),
+                    Some(row) => {
+                        work.file = Some(open_file(&row, cache.as_deref(), proxy.as_deref())?)
+                    }
                     None => break,
                 }
             }
@@ -417,8 +425,8 @@ impl TableFunctionCallbacks for Search {
     }
 }
 
-fn open_file(row: &FileRow, cache: Option<&Path>) -> Result<ActiveFile> {
-    let location = crate::fetch::resolve(&row.url, cache)?;
+fn open_file(row: &FileRow, cache: Option<&Path>, proxy: Option<&str>) -> Result<ActiveFile> {
+    let location = crate::fetch::resolve(&row.url, cache, proxy)?;
     let parser = BgpkitParser::new(&location).map_err(|error| {
         Error::api_error(format!(
             "bgpkit_search: cannot open {} for collector {}: {error}",
@@ -510,6 +518,10 @@ pub fn register(extension: &Extension) -> Result<()> {
             )
             .param(
                 FunctionParameter::with_default("threads", 8_i64)
+                    .kind(FunctionParameterKind::Named),
+            )
+            .param(
+                FunctionParameter::with_default("proxy", Option::<String>::None)
                     .kind(FunctionParameterKind::Named),
             )
             .documentation(

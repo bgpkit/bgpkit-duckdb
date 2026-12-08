@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3 - 2026-12-08
+
+### Added
+
+- `proxy` argument on `bgpkit_search` and `bgpkit_read_mrt`: a path-preserving proxy such
+  as `https://m.bgpkit.com` fetches `https://origin/path` as `<proxy>/origin/path`. On a
+  host with a slow direct path to RIPE the same 4 MB file took 3.0 s direct and 0.32 s
+  through the proxy.
+
 ## 0.1.2 - 2026-12-08
 
 ### Added

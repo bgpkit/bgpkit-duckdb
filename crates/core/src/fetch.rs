@@ -45,11 +45,15 @@ pub fn default_cache_dir() -> Option<PathBuf> {
 /// Resolve a file location for the parser. Local paths and non-HTTP sources are
 /// returned unchanged; an HTTP(S) URL is downloaded into `cache` when one is
 /// given, otherwise downloaded to a temporary file so the timeout still applies.
-pub fn resolve(url: &str, cache: Option<&Path>) -> Result<String> {
+pub fn resolve(url: &str, cache: Option<&Path>, proxy: Option<&str>) -> Result<String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Ok(url.to_string());
     }
-    let name = file_name(url);
+    let effective = match proxy {
+        Some(base) => proxied(url, base)?,
+        None => url.to_string(),
+    };
+    let name = file_name(&effective);
     let cached = cache.map(|dir| dir.join(&name));
     if let Some(path) = &cached
         && is_usable(path)
@@ -68,11 +72,30 @@ pub fn resolve(url: &str, cache: Option<&Path>) -> Result<String> {
         }
         _ => std::env::temp_dir().join(&name),
     };
-    download(url, &target)?;
+    download(&effective, &target)?;
     if let Some(dir) = cache {
         prune(dir, CACHE_LIMIT_BYTES);
     }
     Ok(target.to_string_lossy().into_owned())
+}
+
+/// `https://origin/path` through a path-preserving proxy becomes
+/// `<base>/origin/path`, which is the scheme the BGPKIT fetch proxy serves.
+fn proxied(url: &str, base: &str) -> Result<String> {
+    let base = base.trim_end_matches('/');
+    if base.is_empty() {
+        return Ok(url.to_string());
+    }
+    if !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err(Error::invalid_input(format!(
+            "bgpkit: proxy must start with http:// or https://, got {base}"
+        )));
+    }
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or_else(|| Error::invalid_input(format!("bgpkit: cannot proxy {url}")))?;
+    Ok(format!("{base}/{rest}"))
 }
 
 fn is_usable(path: &Path) -> bool {

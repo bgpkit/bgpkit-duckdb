@@ -26,7 +26,9 @@ use duckdb_neo::{
     data_chunk::DataChunk,
     error::Error,
     extension::Extension,
-    signature::{FunctionDocumentationBuilder, FunctionParameter, SignatureBuilder},
+    signature::{
+        FunctionDocumentationBuilder, FunctionParameter, FunctionParameterKind, SignatureBuilder,
+    },
     table_function::{
         BindFunctionHandle, ExecColumnInfo, InitColumnData, TableFunctionBuilder,
         TableFunctionCallbacks,
@@ -43,6 +45,8 @@ struct ReadMrt;
 
 struct ReadMrtBind {
     path: String,
+    /// Optional path-preserving proxy for http(s) sources.
+    proxy: Option<String>,
 }
 
 impl TableFunctionCallbacks for ReadMrt {
@@ -63,6 +67,7 @@ impl TableFunctionCallbacks for ReadMrt {
             .resolved_value::<String>()?
             .flatten()
             .ok_or_else(|| Error::invalid_input("bgpkit_read_mrt: path must not be NULL"))?;
+        let proxy = crate::args::text(&arguments, "proxy")?.filter(|value| !value.is_empty());
         if path.is_empty() {
             return Err(Error::invalid_input(
                 "bgpkit_read_mrt: path must not be empty",
@@ -71,7 +76,7 @@ impl TableFunctionCallbacks for ReadMrt {
 
         elem_columns::declare_columns(&bind_handle, context)?;
 
-        Ok(ReadMrtBind { path })
+        Ok(ReadMrtBind { path, proxy })
     }
 
     /// Opens the MRT file once per scan. Errors surface here, before any chunk.
@@ -84,7 +89,11 @@ impl TableFunctionCallbacks for ReadMrt {
         // An http(s) source is downloaded through the bounded, cached fetcher;
         // a local path is passed through unchanged.
         let cache = crate::fetch::default_cache_dir();
-        let location = crate::fetch::resolve(&bind_data.path, cache.as_deref())?;
+        let location = crate::fetch::resolve(
+            &bind_data.path,
+            cache.as_deref(),
+            bind_data.proxy.as_deref(),
+        )?;
         let parser = BgpkitParser::new(&location).map_err(|error| {
             Error::invalid_input(format!(
                 "bgpkit_read_mrt: cannot open {}: {error}",
@@ -135,6 +144,10 @@ pub fn register(extension: &Extension) -> Result<()> {
         "bgpkit_read_mrt",
         SignatureBuilder::new()
             .param(FunctionParameter::new::<String>("path"))
+            .param(
+                FunctionParameter::with_default("proxy", Option::<String>::None)
+                    .kind(FunctionParameterKind::Named),
+            )
             .documentation(
                 FunctionDocumentationBuilder::new()
                     .description(
