@@ -1,0 +1,15 @@
+[package]
+name = "bgpkit-duckdb"
+description = "DuckDB extension that reads MRT files through bgpkit-parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+duckdb-neo.workspace = true
+bgpkit-duckdb-core.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "bgpkit-duckdb-core"
+description = "Function implementations for the bgpkit DuckDB extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+duckdb-neo.workspace = true
+bgpkit-parser.workspace = true
+
+[[example]]
+name = "count_elems"
+path = "examples/count_elems.rs"
