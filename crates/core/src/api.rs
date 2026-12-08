@@ -77,7 +77,10 @@ impl FileQuery {
 /// optional because a RIB file that has not been measured yet can lack them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRow {
-    pub file_id: i64,
+    /// NULL for files the catalogue has not indexed yet: RouteViews RIB rows can
+    /// arrive with a null id, and refusing the whole page for that would make every
+    /// RIB search fail.
+    pub file_id: Option<i64>,
     pub collector: String,
     pub project: String,
     pub data_type: String,
@@ -307,7 +310,7 @@ fn parse_row(entry: &Value, url: &str) -> Result<FileRow> {
         Error::api_error(format!("bgpkit: {url}: an entry of data is not an object"))
     })?;
     Ok(FileRow {
-        file_id: i64_field(row, "file_id", url)?,
+        file_id: optional_i64_field(row, "file_id", url)?,
         collector: string_field(row, "collector", url)?,
         project: string_field(row, "project", url)?,
         data_type: string_field(row, "data_type", url)?,
@@ -350,20 +353,6 @@ fn u64_field(object: &Map<String, Value>, key: &str, url: &str) -> Result<u64> {
         Some(Value::Number(number)) => number.as_u64().ok_or_else(|| {
             Error::api_error(format!(
                 "bgpkit: {url}: field {key} is not a positive integer"
-            ))
-        }),
-        Some(Value::Null) | None => Err(missing(url, key)),
-        Some(_) => Err(Error::api_error(format!(
-            "bgpkit: {url}: field {key} is not an integer"
-        ))),
-    }
-}
-
-fn i64_field(object: &Map<String, Value>, key: &str, url: &str) -> Result<i64> {
-    match object.get(key) {
-        Some(Value::Number(number)) => number.as_i64().ok_or_else(|| {
-            Error::api_error(format!(
-                "bgpkit: {url}: field {key} is not a 64-bit integer"
             ))
         }),
         Some(Value::Null) | None => Err(missing(url, key)),
@@ -473,11 +462,31 @@ mod tests {
         assert_eq!(page.page, 1);
         assert_eq!(page.page_size, 2);
         assert_eq!(page.rows.len(), 2);
-        assert_eq!(page.rows[0].file_id, 11);
+        assert_eq!(page.rows[0].file_id, Some(11));
         assert_eq!(page.rows[0].ts_start, Some(1_796_604_900_000_000));
         assert_eq!(page.rows[0].exact_size, Some(4_361_942));
         assert_eq!(page.rows[1].ts_end, None);
         assert_eq!(page.rows[1].exact_size, None);
+    }
+
+    #[test]
+    fn a_null_file_id_is_not_an_error() {
+        // RouteViews RIB rows can reach the catalogue before they are indexed, and the
+        // page carries a null id for them. Refusing the page would fail every RIB search.
+        const PAGE_WITH_NULL_ID: &str = r#"{
+            "total": 1, "count": 1, "page": 1, "page_size": 1000, "error": null,
+            "data": [
+                {"file_id": null, "collector": "amsix.ams", "project": "route-views",
+                 "data_type": "rib", "ts_start": "2026-12-08T20:00:00",
+                 "ts_end": "2026-12-08T22:00:00", "first_seen": null,
+                 "url": "https://example.invalid/rib.bz2", "rough_size": null,
+                 "exact_size": null}
+            ]
+        }"#;
+        let page = parse_page(PAGE_WITH_NULL_ID, 1, "http://test/v4/mrt/files")
+            .expect("a null file_id must parse");
+        assert_eq!(page.rows[0].file_id, None);
+        assert_eq!(page.rows[0].collector, "amsix.ams");
     }
 
     #[test]

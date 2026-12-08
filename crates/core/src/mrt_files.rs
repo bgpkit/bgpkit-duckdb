@@ -229,7 +229,10 @@ fn write_rows(
                 vector.set_size(count)?;
                 let mut writer = vector.writer()?;
                 for (index, row) in rows.iter().enumerate() {
-                    writer.set(index, &row.file_id)?;
+                    match row.file_id {
+                        Some(file_id) => writer.set(index, &file_id)?,
+                        None => writer.set_null(index)?,
+                    }
                 }
             }
             columns::COLLECTOR => {
@@ -388,7 +391,7 @@ mod tests {
     fn a_full_page_of_a_longer_listing_continues() {
         let page = Page {
             rows: vec![FileRow {
-                file_id: 1,
+                file_id: Some(1),
                 collector: "rrc00".to_string(),
                 project: "ripe-ris".to_string(),
                 data_type: "updates".to_string(),

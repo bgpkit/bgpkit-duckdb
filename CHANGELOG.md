@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 - 2026-12-08
+
+### Fixed
+
+- A catalogue page that carries a null `file_id`, which RouteViews RIB rows do before they
+  are indexed, failed the whole listing. That broke `bgpkit_search` and `bgpkit_mrt_files`
+  for every RIB window. Null ids now surface as SQL NULL.
+
 ## 0.1.0 - 2026-12-08
 
 ### Added
