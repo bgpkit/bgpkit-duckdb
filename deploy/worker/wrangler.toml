@@ -8,6 +8,9 @@ compatibility_date = "2026-12-01"
 binding = "BUCKET"
 bucket_name = "bgpkit-duckdb"
 
+# A zone route rather than a custom domain: the custom-domain form was serving
+# intermittent 000s from some edge locations while the zone's other hostnames were
+# healthy, so the hostname routes through the zone instead.
 [[routes]]
-pattern = "duckdb.bgpkit.com"
-custom_domain = true
+pattern = "duckdb.bgpkit.com/*"
+zone_name = "bgpkit.com"
