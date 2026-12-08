@@ -3,15 +3,32 @@
 A DuckDB extension that reads MRT data (RIB dumps and BGP updates) directly in SQL,
 built on [bgpkit-parser](https://github.com/bgpkit/bgpkit-parser).
 
-Status: pre-alpha, working locally. Four functions, `bgpkit_version()`,
-`bgpkit_read_mrt(path)`, `bgpkit_mrt_files(...)` and `bgpkit_search(...)`, verified
-against DuckDB v2.0.1 on linux_amd64. No release is published yet, so
-`INSTALL bgpkit` does not work: build from source.
+Status: 0.1.0 is published for DuckDB v2.0.1 on linux_amd64. Four functions,
+`bgpkit_version()`, `bgpkit_read_mrt(path)`, `bgpkit_mrt_files(...)` and
+`bgpkit_search(...)`. Other platforms and DuckDB versions need a build from source.
+
+## Install
+
+```sql
+-- DuckDB 2.0.1 or later
+CREATE EXTENSION REPOSITORY bgpkit.com;
+INSTALL AND LOAD bgpkit FROM bgpkit.com;
+
+SELECT bgpkit_version();
+```
+
+The repository is served from `duckdb.bgpkit.com`; the statement only names
+`bgpkit.com`. An extension installed from a repository loads with the repository named,
+so the load form is `INSTALL AND LOAD ... FROM bgpkit.com`. Install page, signing key
+fingerprint and the direct download: <https://bgpkit.com/duckdb/>.
+
+Installed extensions are cached per DuckDB version under `~/.duckdb/extensions`; after a
+new release, run `INSTALL bgpkit FROM bgpkit.com` again to replace the cached copy.
 
 ## SQL surface
 
 ```sql
-LOAD '/absolute/path/to/bgpkit.duckdb_extension';
+LOAD '/absolute/path/to/bgpkit.duckdb_extension';  -- build-from-source layout
 
 SELECT bgpkit_version();
 -- bgpkit 0.1.0 (bgpkit-parser 0.25.0)

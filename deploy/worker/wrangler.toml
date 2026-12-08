@@ -1,0 +1,13 @@
+name = "bgpkit-duckdb-ext"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Read-only view of the extension repository bucket. The bucket is private;
+# every public byte goes through this Worker.
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "bgpkit-duckdb"
+
+[[routes]]
+pattern = "duckdb.bgpkit.com"
+custom_domain = true
