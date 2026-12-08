@@ -9,6 +9,7 @@ use duckdb_neo::{Result, extension::Extension};
 pub mod api;
 pub mod args;
 pub mod elem_columns;
+pub mod fetch;
 pub mod mrt_files;
 pub mod read_mrt;
 pub mod search;
@@ -16,6 +17,10 @@ pub mod version;
 
 /// The category every function is documented under in `duckdb_functions()`.
 pub const CATEGORY: &str = "bgpkit";
+
+/// Sent on every request the extension makes, so the catalogue and the MRT hosts
+/// can tell which client is asking.
+pub const USER_AGENT: &str = concat!("bgpkit-duckdb/", env!("CARGO_PKG_VERSION"));
 
 /// Register every function of the extension.
 pub fn register(extension: &Extension) -> Result<()> {

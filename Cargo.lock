@@ -75,7 +75,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bgpkit-duckdb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bgpkit-duckdb-core",
  "duckdb-neo",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "bgpkit-duckdb-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bgpkit-parser",
  "chrono",

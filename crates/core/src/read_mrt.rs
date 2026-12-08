@@ -81,7 +81,11 @@ impl TableFunctionCallbacks for ReadMrt {
         bind_data: &Self::BindData,
         _column_data: InitColumnData<'_>,
     ) -> Result<Option<Self::GlobalState>> {
-        let parser = BgpkitParser::new(&bind_data.path).map_err(|error| {
+        // An http(s) source is downloaded through the bounded, cached fetcher;
+        // a local path is passed through unchanged.
+        let cache = crate::fetch::default_cache_dir();
+        let location = crate::fetch::resolve(&bind_data.path, cache.as_deref())?;
+        let parser = BgpkitParser::new(&location).map_err(|error| {
             Error::invalid_input(format!(
                 "bgpkit_read_mrt: cannot open {}: {error}",
                 bind_data.path

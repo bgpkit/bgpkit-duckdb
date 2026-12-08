@@ -20,9 +20,6 @@ pub const DEFAULT_API_URL: &str = "https://api.bgpkit.com";
 /// Rows requested per listing call. The API caps `page_size` at 1000.
 pub const PAGE_SIZE: u64 = 1000;
 
-/// `bgpkit-duckdb/<version>`, the same version `bgpkit_version()` prints.
-const USER_AGENT: &str = concat!("bgpkit-duckdb/", env!("CARGO_PKG_VERSION"));
-
 /// A 1000-row page is roughly 300 kB of JSON; this ceiling only exists so a
 /// misdirected `api_url` cannot stream an unbounded body into memory.
 const BODY_LIMIT: u64 = 32 * 1024 * 1024;
@@ -126,7 +123,7 @@ impl Client {
             // and quote the body; ureq's own StatusCode error does not.
             .http_status_as_error(false)
             .timeout_global(Some(TIMEOUT))
-            .user_agent(USER_AGENT)
+            .user_agent(crate::USER_AGENT)
             .build()
             .into();
         Ok(Self { agent, base })

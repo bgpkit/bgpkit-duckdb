@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2 - 2026-12-08
+
+### Added
+
+- Downloaded MRT files are cached under `$BGPKIT_DUCKDB_CACHE`, else
+  `$XDG_CACHE_HOME/bgpkit-duckdb`, else `~/.cache/bgpkit-duckdb`, and reused by later
+  queries. A repeated one-hour search over ten files dropped from 7.8 s to 2.4 s here.
+- The extension downloads files itself with a bounded client: 10 s to connect, 30 s for a
+  response, one attempt. A stalled connection now fails with an error naming the URL
+  instead of hanging the query. `BGPKIT_DUCKDB_CACHE=` (empty) disables the cache.
+
 ## 0.1.1 - 2026-12-08
 
 ### Fixed

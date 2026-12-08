@@ -61,6 +61,9 @@ pass() {
 [[ -f "$fixture" ]] || fail "no fixture at $fixture"
 
 tmp=$(mktemp -d)
+# Keep downloads inside the test's temp dir: URLs carry the mock server's random
+# port, so a shared cache would grow by one fixture per run.
+export BGPKIT_DUCKDB_CACHE="$tmp/cache"
 broker_pid=""
 cleanup() {
     if [[ -n "$broker_pid" ]]; then

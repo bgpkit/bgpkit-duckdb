@@ -24,6 +24,7 @@
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use bgpkit_parser::BgpkitParser;
@@ -126,6 +127,9 @@ struct SearchBind {
     filter: Filter,
     max_files: u64,
     threads: usize,
+    /// Where downloaded MRT files are cached. `None` falls back to handing the
+    /// URL to the parser, which has no timeout and no reuse.
+    cache: Option<PathBuf>,
 }
 
 /// The pending work: files not yet claimed by a worker, plus the filter the
@@ -133,6 +137,7 @@ struct SearchBind {
 struct Queue {
     pending: VecDeque<FileRow>,
     filter: Filter,
+    cache: Option<PathBuf>,
 }
 
 /// One file owned by one worker.
@@ -262,6 +267,7 @@ impl TableFunctionCallbacks for Search {
             },
             max_files,
             threads,
+            cache: crate::fetch::default_cache_dir(),
         })
     }
 
@@ -288,6 +294,7 @@ impl TableFunctionCallbacks for Search {
         Ok(Some(Mutex::new(Queue {
             pending: rows.into(),
             filter: bind_data.filter.clone(),
+            cache: bind_data.cache.clone(),
         })))
     }
 
@@ -333,6 +340,12 @@ impl TableFunctionCallbacks for Search {
             global_state.ok_or_else(|| Error::internal("bgpkit_search: missing global state"))?;
         let work =
             local_state.ok_or_else(|| Error::internal("bgpkit_search: missing local state"))?;
+        let cache = {
+            let queue = queue
+                .lock()
+                .map_err(|_| Error::internal("bgpkit_search: queue lock poisoned"))?;
+            queue.cache.clone()
+        };
         let capacity = output.capacity()?;
         let mut batch: Vec<BgpElem> = Vec::with_capacity(capacity.min(2048));
 
@@ -353,7 +366,7 @@ impl TableFunctionCallbacks for Search {
                     queue.pending.pop_front()
                 };
                 match next {
-                    Some(row) => work.file = Some(open_file(&row)?),
+                    Some(row) => work.file = Some(open_file(&row, cache.as_deref())?),
                     None => break,
                 }
             }
@@ -404,8 +417,9 @@ impl TableFunctionCallbacks for Search {
     }
 }
 
-fn open_file(row: &FileRow) -> Result<ActiveFile> {
-    let parser = BgpkitParser::new(&row.url).map_err(|error| {
+fn open_file(row: &FileRow, cache: Option<&Path>) -> Result<ActiveFile> {
+    let location = crate::fetch::resolve(&row.url, cache)?;
+    let parser = BgpkitParser::new(&location).map_err(|error| {
         Error::api_error(format!(
             "bgpkit_search: cannot open {} for collector {}: {error}",
             row.url, row.collector
