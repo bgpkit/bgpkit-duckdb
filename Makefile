@@ -13,7 +13,14 @@ TARGET_DUCKDB_VERSION := $(shell $(DUCKDB) --version 2>/dev/null | awk '{print $
 BUILD_DIR := $(PROJ_DIR)build
 METADATA := $(PROJ_DIR)scripts/append_extension_metadata.py
 EXTENSION_VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' $(PROJ_DIR)Cargo.toml)
-LIB = $(PROJ_DIR)target/$(1)/libbgpkit_duckdb.so
+# cdylib suffix differs by platform: .so on Linux, .dylib on macOS, .dll on Windows.
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+LIB_SUFFIX := dylib
+else
+LIB_SUFFIX := so
+endif
+LIB = $(PROJ_DIR)target/$(1)/libbgpkit_duckdb.$(LIB_SUFFIX)
 
 .PHONY: all debug release fmt clippy check test test-release sql check-tools
 
