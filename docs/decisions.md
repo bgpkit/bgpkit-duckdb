@@ -144,6 +144,16 @@ message instead of an accidental multi-gigabyte download.
   worker stops at a file boundary with the rows it has. The cost is a shorter chunk at
   every file end; the benefit is that the two extra columns cannot be wrong.
 
+## Remote fetches
+
+MRT files are downloaded by the extension rather than handed to the parser as URLs. The
+parser's own HTTP path has no timeout and no reuse, so a stalled connection hangs the query
+and a repeated window downloads the same bytes again. The fetcher caps connect at 10 s and
+response at 30 s, makes one attempt, and caches the bytes under
+`$BGPKIT_DUCKDB_CACHE` (default `~/.cache/bgpkit-duckdb`, 5 GB, oldest first eviction).
+A failed download names the URL in the error, so a rerun is explicit rather than a silent
+retry inside a query.
+
 ## Known limits
 
 - **AS_SET and AS_CONFED flattening.** `as_path` is a flat `BIGINT[]`. An AS_SET with
