@@ -3,7 +3,8 @@
 A DuckDB extension that reads MRT data (RIB dumps and BGP updates) directly in SQL,
 built on [bgpkit-parser](https://github.com/bgpkit/bgpkit-parser).
 
-Status: 0.1.0 is published for DuckDB v2.0.1 on linux_amd64. Four functions,
+Status: 0.1.0 is published for DuckDB v2.0.1 on linux_amd64, osx_arm64 and osx_amd64.
+Four functions,
 `bgpkit_version()`, `bgpkit_read_mrt(path)`, `bgpkit_mrt_files(...)` and
 `bgpkit_search(...)`. Other platforms and DuckDB versions need a build from source.
 
