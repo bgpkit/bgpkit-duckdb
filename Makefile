@@ -58,10 +58,12 @@ check:
 test: debug
 	cargo test --workspace
 	$(PROJ_DIR)scripts/e2e.sh debug
+	$(PROJ_DIR)scripts/e2e-search.sh debug
 
 test-release: release
 	cargo test --workspace --release
 	$(PROJ_DIR)scripts/e2e.sh release
+	$(PROJ_DIR)scripts/e2e-search.sh release
 
 sql: debug
 	cd $(PROJ_DIR) && $(DUCKDB) -no-agent -unsigned -f test/sql/bgpkit.sql

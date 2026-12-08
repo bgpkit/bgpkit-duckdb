@@ -18,6 +18,14 @@ duckdb-neo = { version = "=0.20001.0", features = ["build-extension"] }
 # decompression of .gz/.bz2/.zst MRT files needs no extra feature here.
 bgpkit-parser = { git = "https://github.com/bgpkit/bgpkit-parser", rev = "f8f2323e82218bbad55623cf4c07b0a1a6b40d7d", default-features = false, features = ["parser", "rustls"] }
 bgpkit-duckdb-core = { path = "crates/core" }
+# The file listing client. `rustls` is the TLS backend; `gzip` decodes a
+# compressed response body. Both are already in the dependency graph through
+# oneio, so the pin adds no new TLS stack.
+ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"] }
+serde_json = "1.0"
+# Timestamp parsing and formatting only; no timezone database is consulted,
+# every value is UTC.
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 
 [profile.release]
 lto = true

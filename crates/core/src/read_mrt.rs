@@ -10,13 +10,17 @@
 //! `data_chunk_set_size`, so a scan that projects zero columns could not report
 //! a row count, and `SELECT count(*)` would silently return 0. Producing all
 //! columns on every scan keeps `count(*)` correct; see `docs/decisions.md`.
+//!
+//! This function stays single-threaded: one MRT file is one ordered byte
+//! stream, and the parser has no record-offset index to split it. Across files
+//! parallelism lives in `bgpkit_search`.
 
 use std::sync::Mutex;
 
 use bgpkit_parser::BgpkitParser;
-use bgpkit_parser::models::{AsPath, BgpElem, ElemType, NetworkPrefix, Origin};
+use bgpkit_parser::models::BgpElem;
 use duckdb_neo::{
-    DuckDBType, Result,
+    Result,
     bind_arguments::BindArguments,
     connection::Context,
     data_chunk::DataChunk,
@@ -27,29 +31,10 @@ use duckdb_neo::{
         BindFunctionHandle, ExecColumnInfo, InitColumnData, TableFunctionBuilder,
         TableFunctionCallbacks,
     },
-    types::List,
 };
 
 use crate::CATEGORY;
-
-/// Declared column positions, in declaration order. `exec` maps the positions
-/// it is handed back to these constants.
-pub mod columns {
-    pub const TIMESTAMP: usize = 0;
-    pub const ELEM_TYPE: usize = 1;
-    pub const PREFIX: usize = 2;
-    pub const PEER_IP: usize = 3;
-    pub const PEER_ASN: usize = 4;
-    pub const PEER_BGP_ID: usize = 5;
-    pub const NEXT_HOP: usize = 6;
-    pub const AS_PATH: usize = 7;
-    pub const ORIGIN_ASNS: usize = 8;
-    pub const ORIGIN: usize = 9;
-    pub const LOCAL_PREF: usize = 10;
-    pub const MED: usize = 11;
-    pub const COMMUNITIES: usize = 12;
-    pub const COUNT: usize = 13;
-}
+use crate::elem_columns;
 
 /// The parser yields owned elements, so the iterator needs no borrow of the bind data.
 type Parser = bgpkit_parser::parser::ElemIterator<Box<dyn std::io::Read + Send>>;
@@ -84,19 +69,7 @@ impl TableFunctionCallbacks for ReadMrt {
             ));
         }
 
-        bind_handle.add_result_column("timestamp", &f64::logical_type(context)?)?;
-        bind_handle.add_result_column("elem_type", &String::logical_type(context)?)?;
-        bind_handle.add_result_column("prefix", &String::logical_type(context)?)?;
-        bind_handle.add_result_column("peer_ip", &String::logical_type(context)?)?;
-        bind_handle.add_result_column("peer_asn", &i64::logical_type(context)?)?;
-        bind_handle.add_result_column("peer_bgp_id", &String::logical_type(context)?)?;
-        bind_handle.add_result_column("next_hop", &String::logical_type(context)?)?;
-        bind_handle.add_result_column("as_path", &List::<i64>::logical_type(context)?)?;
-        bind_handle.add_result_column("origin_asns", &List::<i64>::logical_type(context)?)?;
-        bind_handle.add_result_column("origin", &String::logical_type(context)?)?;
-        bind_handle.add_result_column("local_pref", &i64::logical_type(context)?)?;
-        bind_handle.add_result_column("med", &i64::logical_type(context)?)?;
-        bind_handle.add_result_column("communities", &List::<String>::logical_type(context)?)?;
+        elem_columns::declare_columns(&bind_handle, context)?;
 
         Ok(ReadMrtBind { path })
     }
@@ -149,220 +122,8 @@ impl TableFunctionCallbacks for ReadMrt {
         // would otherwise wait for the whole chunk to be formatted.
         drop(parser);
 
-        write_batch(&batch, output, &column_info)
+        elem_columns::write_batch(&batch, output, &column_info, None)
     }
-}
-
-/// Write one chunk of elements into the projected output vectors.
-fn write_batch(
-    batch: &[BgpElem],
-    output: &mut DataChunk<'_>,
-    column_info: &ExecColumnInfo<'_>,
-) -> Result<()> {
-    let rows = batch.len();
-    // Reused per chunk so a row pays for no allocation in the common case.
-    let mut asns: Vec<i64> = Vec::new();
-    let mut communities: Vec<String> = Vec::new();
-
-    for position in 0..column_info.count()? {
-        match column_info.get_column_index(position)? {
-            columns::TIMESTAMP => {
-                let mut vector = output.get_vector_at_mut::<f64>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    writer.set(row, &elem.timestamp)?;
-                }
-            }
-            columns::ELEM_TYPE => {
-                let mut vector = output.get_vector_at_mut::<String>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    writer.set(row, elem_type_str(elem.elem_type))?;
-                }
-            }
-            columns::PREFIX => {
-                let mut vector = output.get_vector_at_mut::<String>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    writer.set(row, &prefix_str(&elem.prefix))?;
-                }
-            }
-            columns::PEER_IP => {
-                let mut vector = output.get_vector_at_mut::<String>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    writer.set(row, &elem.peer_ip.to_string())?;
-                }
-            }
-            columns::PEER_ASN => {
-                let mut vector = output.get_vector_at_mut::<i64>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    writer.set(row, &asn_i64(elem.peer_asn.to_u32()))?;
-                }
-            }
-            columns::PEER_BGP_ID => {
-                let mut vector = output.get_vector_at_mut::<String>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match elem.peer_bgp_id {
-                        Some(id) => writer.set(row, &id.to_string())?,
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::NEXT_HOP => {
-                let mut vector = output.get_vector_at_mut::<String>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match elem.next_hop {
-                        Some(next_hop) => writer.set(row, &next_hop.to_string())?,
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::AS_PATH => {
-                let mut vector = output.get_vector_at_mut::<List<i64>>(position)?;
-                vector.set_size(rows)?;
-                let total = batch
-                    .iter()
-                    .map(|elem| elem.as_path.as_ref().map_or(0, as_path_len))
-                    .sum();
-                vector.set_child_size(total)?;
-                let mut writer = vector.list_writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match &elem.as_path {
-                        Some(path) => {
-                            asns.clear();
-                            asns.extend(
-                                path.iter_segments()
-                                    .flatten()
-                                    .map(|asn| asn_i64(asn.to_u32())),
-                            );
-                            writer.set_elements(row, asns.iter().map(Some))?;
-                        }
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::ORIGIN_ASNS => {
-                let mut vector = output.get_vector_at_mut::<List<i64>>(position)?;
-                vector.set_size(rows)?;
-                let total = batch
-                    .iter()
-                    .map(|elem| elem.origin_asns.as_ref().map_or(0, Vec::len))
-                    .sum();
-                vector.set_child_size(total)?;
-                let mut writer = vector.list_writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match &elem.origin_asns {
-                        Some(origin_asns) => {
-                            asns.clear();
-                            asns.extend(origin_asns.iter().map(|asn| asn_i64(asn.to_u32())));
-                            writer.set_elements(row, asns.iter().map(Some))?;
-                        }
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::ORIGIN => {
-                let mut vector = output.get_vector_at_mut::<String>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match elem.origin {
-                        Some(origin) => writer.set(row, &origin_str(origin))?,
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::LOCAL_PREF => {
-                let mut vector = output.get_vector_at_mut::<i64>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match elem.local_pref {
-                        Some(local_pref) => writer.set(row, &i64::from(local_pref))?,
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::MED => {
-                let mut vector = output.get_vector_at_mut::<i64>(position)?;
-                vector.set_size(rows)?;
-                let mut writer = vector.writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match elem.med {
-                        Some(med) => writer.set(row, &i64::from(med))?,
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            columns::COMMUNITIES => {
-                let mut vector = output.get_vector_at_mut::<List<String>>(position)?;
-                vector.set_size(rows)?;
-                let total = batch
-                    .iter()
-                    .map(|elem| elem.communities.as_ref().map_or(0, Vec::len))
-                    .sum();
-                vector.set_child_size(total)?;
-                let mut writer = vector.list_writer()?;
-                for (row, elem) in batch.iter().enumerate() {
-                    match &elem.communities {
-                        Some(values) => {
-                            communities.clear();
-                            communities.extend(values.iter().map(|value| value.to_string()));
-                            writer.set_elements(
-                                row,
-                                communities.iter().map(|value| Some(value.as_str())),
-                            )?;
-                        }
-                        None => writer.set_null(row)?,
-                    }
-                }
-            }
-            other => {
-                return Err(Error::internal(format!(
-                    "bgpkit_read_mrt: unknown column {other}"
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// `A` or `W`, the same letters the parser's own `Display` uses.
-fn elem_type_str(elem_type: ElemType) -> &'static str {
-    match elem_type {
-        ElemType::ANNOUNCE => "A",
-        ElemType::WITHDRAW => "W",
-    }
-}
-
-/// CIDR text, without the ADD-PATH identifier that `NetworkPrefix`'s `Debug` appends.
-fn prefix_str(prefix: &NetworkPrefix) -> String {
-    prefix.to_string()
-}
-
-fn origin_str(origin: Origin) -> String {
-    origin.to_string()
-}
-
-/// ASNs are unsigned 32-bit; BIGINT holds every value without sign tricks.
-fn asn_i64(asn: u32) -> i64 {
-    i64::from(asn)
-}
-
-/// Number of ASNs the list form contains, including confederation segments.
-fn as_path_len(path: &AsPath) -> usize {
-    path.iter_segments().flatten().count()
 }
 
 pub fn register(extension: &Extension) -> Result<()> {
@@ -388,49 +149,4 @@ pub fn register(extension: &Extension) -> Result<()> {
         ReadMrt,
     )
     .register(extension)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bgpkit_parser::models::{AsPath, AsPathSegment};
-    use std::net::IpAddr;
-
-    #[test]
-    fn element_types_use_the_parser_letters() {
-        assert_eq!(elem_type_str(ElemType::ANNOUNCE), "A");
-        assert_eq!(elem_type_str(ElemType::WITHDRAW), "W");
-    }
-
-    #[test]
-    fn as_path_flattens_segments_including_sets() {
-        let path = AsPath::from_segments(vec![
-            AsPathSegment::sequence([64500, 64501]),
-            AsPathSegment::set([64502, 64503]),
-        ]);
-        let asns: Vec<i64> = path
-            .iter_segments()
-            .flatten()
-            .map(|asn| asn_i64(asn.to_u32()))
-            .collect();
-        assert_eq!(asns, vec![64500, 64501, 64502, 64503]);
-        assert_eq!(as_path_len(&path), asns.len());
-    }
-
-    #[test]
-    fn asns_above_the_16_bit_range_survive() {
-        assert_eq!(asn_i64(4_200_000_000), 4_200_000_000_i64);
-    }
-
-    #[test]
-    fn prefixes_print_as_cidr() {
-        let prefix: NetworkPrefix = "203.0.113.0/24".parse().expect("valid prefix");
-        assert_eq!(prefix_str(&prefix), "203.0.113.0/24");
-    }
-
-    #[test]
-    fn peer_addresses_print_as_text() {
-        let ip: IpAddr = "192.0.2.1".parse().expect("valid address");
-        assert_eq!(ip.to_string(), "192.0.2.1");
-    }
 }
