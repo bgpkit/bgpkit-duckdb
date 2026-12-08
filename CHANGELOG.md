@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4 - 2026-12-08
+
+### Added
+
+- `bgpkit_now()`: the current UTC instant as a zone-less `TIMESTAMP`, the type `since`
+  and `until` take. A relative window no longer needs `now() AT TIME ZONE 'UTC'`:
+  `since := bgpkit_now() - INTERVAL 1 HOUR, until := bgpkit_now()`. The one-hour default
+  still means most queries need no time arguments at all.
+
 ## 0.1.3 - 2026-12-08
 
 ### Added

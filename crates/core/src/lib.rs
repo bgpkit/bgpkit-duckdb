@@ -11,6 +11,7 @@ pub mod args;
 pub mod elem_columns;
 pub mod fetch;
 pub mod mrt_files;
+pub mod now;
 pub mod read_mrt;
 pub mod search;
 pub mod version;
@@ -25,6 +26,7 @@ pub const USER_AGENT: &str = concat!("bgpkit-duckdb/", env!("CARGO_PKG_VERSION")
 /// Register every function of the extension.
 pub fn register(extension: &Extension) -> Result<()> {
     version::register(extension)?;
+    now::register(extension)?;
     read_mrt::register(extension)?;
     mrt_files::register(extension)?;
     search::register(extension)
